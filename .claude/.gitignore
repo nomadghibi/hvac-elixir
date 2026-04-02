@@ -1,0 +1,16 @@
+# Claude Code local settings (user-specific)
+settings.local.json
+
+# Temporary files
+*.tmp
+*.temp
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE files
+*.swp
+*.swo
+*~

@@ -1,0 +1,54 @@
+name: Deploy to Staging
+
+on:
+  push:
+    branches: [staging]
+  workflow_dispatch:
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy-backend:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render staging deploy
+        run: |
+          if [ -z "${{ secrets.RENDER_STAGING_DEPLOY_HOOK }}" ]; then
+            echo "⚠️  RENDER_STAGING_DEPLOY_HOOK not set — skipping backend deploy"
+            echo "Set up a staging service on Render and add the deploy hook URL as a secret"
+            exit 0
+          fi
+          curl -s "${{ secrets.RENDER_STAGING_DEPLOY_HOOK }}"
+          echo "✅ Triggered Render staging deploy"
+
+  deploy-frontend:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build:frontend
+        env:
+          VITE_API_URL: ${{ vars.STAGING_API_URL || '' }}
+
+      - name: Deploy to Vercel (preview)
+        uses: amondnet/vercel-action@v25
+        with:
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          # No --prod flag = preview deployment
+          working-directory: ./

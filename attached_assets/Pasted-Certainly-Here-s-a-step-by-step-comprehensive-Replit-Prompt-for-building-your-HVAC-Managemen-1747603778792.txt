@@ -1,0 +1,149 @@
+Certainly! Here’s a **step-by-step, comprehensive Replit Prompt** for building your **HVAC Management Platform**—starting with the MVP, following best practices, and using your architecture as discussed above.
+
+---
+
+## 🔥 **Replit AI Prompt: Full-Stack HVAC Management App (MVP → Production)**
+
+---
+
+### **Prompt Start**
+
+> **You are my full-stack AI coding assistant. Help me build a professional, scalable HVAC Management SaaS platform, starting with a functional MVP.**
+>
+> I want the project to follow these rules:
+>
+> * **Modern web stack**: Next.js (React/TypeScript) for the web/admin/customer portal, Express API (Node/TypeScript) for backend, and shared TypeScript types.
+> * **Monorepo layout** in Replit (or clear split if better for Replit’s workflow).
+> * **Replit platform-optimized** (one web port, Replit secrets, working dev scripts).
+> * **Production best practices** for security, validation, and maintainability.
+> * **Clear step-by-step output for every phase** (file/folder layout, scripts, config, and sample code).
+
+---
+
+### **Step 1: Project Initialization**
+
+1. **Set up a monorepo** with this structure:
+
+   ```
+   /apps/web          # Next.js admin/customer portal
+   /server            # Express backend API (can be merged with web API for Next.js API routes if needed)
+   /shared            # TypeScript types, validation schemas
+   /scripts           # DB seeds, migrations
+   package.json       # At root (or use npm workspaces)
+   .replit            # Replit run config
+   README.md          # Document everything
+   ```
+2. **Initialize package.json** in the root.
+3. **Set up TypeScript in all parts of the stack.**
+4. **Add basic scripts for dev and build.**
+
+---
+
+### **Step 2: MVP Web Portal**
+
+1. **Create `/apps/web`** using Next.js (React/TypeScript).
+2. **MVP Pages/Features:**
+
+   * Login (with real database-backed authentication, not hardcoded demo)
+   * Dashboard for admin (show summary KPIs)
+   * Job management (view, create, update jobs)
+   * Customer management (view, create, update customers)
+   * Basic scheduling/calendar view
+3. **Use Replit secrets** for all sensitive keys/env variables.
+
+---
+
+### **Step 3: Backend/API MVP**
+
+1. **Create `/server`** as an Express (Node/TypeScript) backend if needed (or use Next.js API routes).
+2. **Implement REST or GraphQL endpoints for:**
+
+   * Authentication (JWT, password hashing, secure sessions)
+   * CRUD for jobs, customers, technicians, leads
+   * Scheduling endpoints
+3. **Connect to a dev database** (SQLite, Postgres, Supabase, or Replit DB for prototype).
+
+---
+
+### **Step 4: Shared Types and Schema**
+
+1. **Add `/shared`** for TypeScript types/interfaces and Zod/Yup validation schemas.
+2. **Import shared types into both web and backend to ensure consistency.**
+
+---
+
+### **Step 5: Security and Validation**
+
+1. **NEVER use hardcoded demo credentials.**
+2. **Add password hashing** (bcrypt or argon2) and input validation everywhere.
+3. **Implement basic rate limiting, CORS, and error handling in API.**
+4. **Sanitize all user input and use validation schemas in all endpoints.**
+
+---
+
+### **Step 6: Scripts and Automation**
+
+1. **Create `/scripts`** for:
+
+   * Database migration/seeding
+   * Sample data for dev
+2. **Document how to use scripts in README.md.**
+
+---
+
+### **Step 7: Replit-Optimized Dev/Run Config**
+
+1. **.replit file:**
+
+   ```toml
+   run = "npm run dev --prefix apps/web"
+   ```
+
+   (Or for combined backend: `"npm run dev"`)
+2. **Use Replit secrets tool for environment variables.**
+3. **Port usage:** Next.js/Express should run on port 3000.
+
+---
+
+### **Step 8: Mobile App Planning (Optional/Future)**
+
+1. **Create `/apps/mobile`** for React Native/Expo app.
+2. **Focus first on API and shared types, as mobile UI cannot run natively in Replit.**
+3. **Develop mobile UI locally, connect to Replit backend.**
+
+---
+
+### **Step 9: Future Phases**
+
+* Add inventory control, financial management, analytics dashboards, notifications, Stripe payments, PDF invoice generation, and lead generation module as additional features.
+* Use modular folder structure for new features.
+* Write unit/integration tests (Jest/Vitest).
+* Document every major feature and workflow in the README.
+
+---
+
+### **Instructions to Replit AI:**
+
+* For each step, generate:
+
+  * The file/folder tree and key files
+  * Sample/boilerplate code for new files
+  * Dev script examples
+  * Security and validation setup (as TypeScript code, not pseudo)
+  * Configuration for Replit deployment
+
+---
+
+### **Example Follow-up Prompts**
+
+* “Expand the authentication logic using JWT, bcrypt, and validation.”
+* “Generate a jobs API route with CRUD endpoints and validation.”
+* “Add Zod schemas for job, customer, and technician entities and show usage.”
+* “Show how to add a new feature module (e.g., lead generation) to this structure.”
+
+---
+
+## **End Prompt**
+
+You can copy/paste this directly into Replit AI or use as a template to guide every phase.
+**If you want, I can write out the detailed file/folder tree or generate code for any specific step—just ask!**

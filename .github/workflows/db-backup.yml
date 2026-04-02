@@ -1,0 +1,143 @@
+name: Database Backup
+
+on:
+  schedule:
+    # Daily at 3:00 AM UTC (off-peak, before business hours EST)
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    # Allow manual trigger from GitHub Actions UI
+    inputs:
+      reason:
+        description: 'Reason for manual backup'
+        required: false
+        default: 'Manual trigger'
+
+jobs:
+  backup:
+    name: pg_dump → artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Verify DATABASE_URL secret is set
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "❌ DATABASE_URL secret is not configured. Add it in Settings → Secrets → Actions."
+            exit 1
+          fi
+          echo "✅ DATABASE_URL is configured"
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client
+
+      - name: Run pg_dump
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          PGPASSWORD: ignored  # password is embedded in DATABASE_URL
+        run: |
+          TIMESTAMP=$(date -u +%Y%m%d_%H%M%S)
+          FILENAME="hvac_backup_${TIMESTAMP}.sql.gz"
+          echo "BACKUP_FILENAME=$FILENAME" >> $GITHUB_ENV
+          echo "BACKUP_TIMESTAMP=$TIMESTAMP" >> $GITHUB_ENV
+
+          echo "📦 Starting backup: $FILENAME"
+
+          # pg_dump with compression — excludes session/temp tables, includes schema
+          pg_dump \
+            "$DATABASE_URL" \
+            --no-password \
+            --format=plain \
+            --no-owner \
+            --no-acl \
+            --exclude-table-data='sms_notifications' \
+            | gzip > "$FILENAME"
+
+          # Verify the dump is non-empty
+          SIZE=$(stat -c%s "$FILENAME")
+          if [ "$SIZE" -lt 1024 ]; then
+            echo "❌ Backup file is suspiciously small (${SIZE} bytes). Failing."
+            exit 1
+          fi
+
+          SIZE_HUMAN=$(du -sh "$FILENAME" | cut -f1)
+          echo "✅ Backup complete: $FILENAME ($SIZE_HUMAN)"
+
+      - name: Upload backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup-${{ env.BACKUP_TIMESTAMP }}
+          path: ${{ env.BACKUP_FILENAME }}
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Verify artifact upload
+        run: |
+          echo "✅ Backup uploaded as artifact: db-backup-${{ env.BACKUP_TIMESTAMP }}"
+          echo "   Retention: 90 days"
+          echo "   Download from: GitHub → Actions → Database Backup → latest run → Artifacts"
+
+      # ── Optional: upload to S3 for durable off-site retention ─────────────
+      # To enable: add AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_S3_BUCKET,
+      # and AWS_REGION secrets in Settings → Secrets → Actions.
+      # Backups land at s3://<bucket>/db-backups/<filename>
+      - name: Upload to S3 (if configured)
+        if: env.AWS_S3_BUCKET != ''
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION || 'us-east-1' }}
+          AWS_S3_BUCKET: ${{ secrets.AWS_S3_BUCKET }}
+        run: |
+          if [ -z "$AWS_S3_BUCKET" ]; then
+            echo "⏭️  AWS_S3_BUCKET not set — skipping S3 upload"
+            exit 0
+          fi
+
+          # Install AWS CLI v2 (available on ubuntu-latest but ensure it's current)
+          aws --version
+
+          S3_KEY="db-backups/${{ env.BACKUP_FILENAME }}"
+          echo "☁️  Uploading to s3://${AWS_S3_BUCKET}/${S3_KEY}"
+
+          aws s3 cp \
+            "${{ env.BACKUP_FILENAME }}" \
+            "s3://${AWS_S3_BUCKET}/${S3_KEY}" \
+            --storage-class STANDARD_IA \
+            --metadata "timestamp=${{ env.BACKUP_TIMESTAMP }},repo=${{ github.repository }}"
+
+          echo "✅ Uploaded to S3: s3://${AWS_S3_BUCKET}/${S3_KEY}"
+          echo "S3_PATH=s3://${AWS_S3_BUCKET}/${S3_KEY}" >> $GITHUB_ENV
+
+      # ── S3 lifecycle policy reminder (runs once a week on Sunday) ─────────
+      # Keeps last 30 daily backups automatically — set up manually in AWS console:
+      # S3 → <bucket> → Management → Lifecycle rules → add rule:
+      #   Prefix: db-backups/  |  Expiration: 30 days  |  Storage class transitions: optional
+
+      - name: Summary
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "### ✅ Backup succeeded" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "| Field | Value |" >> $GITHUB_STEP_SUMMARY
+            echo "|-------|-------|" >> $GITHUB_STEP_SUMMARY
+            echo "| File | \`${{ env.BACKUP_FILENAME }}\` |" >> $GITHUB_STEP_SUMMARY
+            echo "| Timestamp | ${{ env.BACKUP_TIMESTAMP }} UTC |" >> $GITHUB_STEP_SUMMARY
+            echo "| GitHub artifact retention | 90 days |" >> $GITHUB_STEP_SUMMARY
+            if [ -n "${{ env.S3_PATH }}" ]; then
+              echo "| S3 path | \`${{ env.S3_PATH }}\` |" >> $GITHUB_STEP_SUMMARY
+            fi
+          else
+            echo "### ❌ Backup FAILED" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "Check the logs above. GitHub has sent a failure email to the repo owner." >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "**Manual restore steps:**" >> $GITHUB_STEP_SUMMARY
+            echo "1. Download the latest successful artifact from the Actions tab" >> $GITHUB_STEP_SUMMARY
+            echo "2. \`gunzip hvac_backup_*.sql.gz\`" >> $GITHUB_STEP_SUMMARY
+            echo "3. \`psql \$DATABASE_URL < hvac_backup_*.sql\`" >> $GITHUB_STEP_SUMMARY
+          fi

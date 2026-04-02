@@ -1,0 +1,223 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan for hardcoded secrets
+        run: |
+          echo "Scanning for hardcoded secrets..."
+          FOUND=0
+
+          # Patterns that must never appear in tracked files
+          patterns=(
+            "sk_live_"
+            "rk_live_"
+            "whsec_[A-Za-z0-9]"
+            "re_[A-Za-z0-9].*_[A-Za-z0-9]"
+            "sk-proj-[A-Za-z0-9]"
+            "ACa-f0-9]{32}"
+          )
+
+          for pattern in "${patterns[@]}"; do
+            matches=$(git grep -rn --include="*.ts" --include="*.tsx" --include="*.js" --include="*.json" -E "$pattern" -- ':!*.example' ':!node_modules' ':!dist' 2>/dev/null || true)
+            if [ -n "$matches" ]; then
+              echo "❌ HARDCODED SECRET DETECTED: pattern '$pattern'"
+              echo "$matches"
+              FOUND=1
+            fi
+          done
+
+          if [ $FOUND -eq 1 ]; then
+            echo ""
+            echo "Remove all hardcoded secrets. Use environment variables instead."
+            exit 1
+          fi
+
+          echo "✅ No hardcoded secrets detected"
+
+  quality:
+    needs: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run check
+
+      - name: Export & lint OpenAPI spec
+        run: npm run openapi:lint
+
+      - name: Verify migration files are in sync with journal
+        run: npm run check:migrations
+
+      - name: Run unit tests
+        run: npm run test:unit
+
+      - name: Build frontend
+        run: npm run build:frontend
+
+      - name: Build backend
+        run: npm run build:backend
+
+      - name: Smoke check build artifacts
+        run: npm run smoke-check
+
+      - name: Security audit (high+)
+        run: npm audit --audit-level=high
+
+  integration-security:
+    needs: [secret-scan, quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hvac_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply database schema
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/hvac_test
+        run: npm run db:migrate
+
+      - name: Run integration and security tests
+        env:
+          NODE_ENV: test
+          CI: true
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/hvac_test
+          DATABASE_URL_TEST: postgresql://postgres:postgres@localhost:5432/hvac_test
+          SESSION_SECRET: ci_session_secret_0123456789abcdefghijklmnopqrstuvwxyz
+          STRIPE_SECRET_KEY: sk_test_ci_key
+          STRIPE_WEBHOOK_SECRET: whsec_ci_key
+          STRIPE_PRICE_ID: price_ci_key
+          MFA_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        run: npm run test:integration
+
+  e2e:
+    needs: [secret-scan, quality]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: hvac_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Apply database schema
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/hvac_test
+        run: npm run db:migrate
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright deps only (cached)
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Run E2E tests
+        env:
+          NODE_ENV: test
+          CI: true
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/hvac_test
+          SESSION_SECRET: ci_session_secret_0123456789abcdefghijklmnopqrstuvwxyz
+          STRIPE_SECRET_KEY: sk_test_ci_key
+          STRIPE_WEBHOOK_SECRET: whsec_ci_key
+          STRIPE_PRICE_ID: price_ci_key
+          STRIPE_PRICE_ID_MONTHLY: price_ci_monthly
+          STRIPE_PRICE_ID_ANNUAL: price_ci_annual
+          MFA_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          FRONTEND_URL: http://localhost:5000
+          # Optional services — set blank so server starts without crashing
+          RESEND_API_KEY: ""
+          TWILIO_ACCOUNT_SID: ""
+          TWILIO_AUTH_TOKEN: ""
+          VAPI_API_KEY: ""
+        run: npx playwright test e2e/auth/login.spec.ts e2e/auth/registration.spec.ts e2e/auth/password-reset.spec.ts e2e/api/endpoints.spec.ts e2e/integration/workflows.spec.ts e2e/features/customers.spec.ts e2e/features/invoices.spec.ts e2e/features/jobs.spec.ts e2e/features/quotes.spec.ts --project=chromium
+
+      - name: Upload Playwright report on failure
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7

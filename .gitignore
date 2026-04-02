@@ -1,0 +1,26 @@
+# Elixir / Mix
+/_build/
+/cover/
+/deps/
+/doc/
+/.fetch
+erl_crash.dump
+*.ez
+*.beam
+*.tar
+
+# Phoenix assets
+/priv/static/assets/
+/priv/static/cache_manifest.json
+
+# Environment
+.env
+.env.*
+/config/*.secret.exs
+
+# Editor
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store

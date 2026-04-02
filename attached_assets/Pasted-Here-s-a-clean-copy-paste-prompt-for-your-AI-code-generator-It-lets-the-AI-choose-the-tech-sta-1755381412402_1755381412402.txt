@@ -1,0 +1,219 @@
+Here’s a clean, copy-paste **prompt** for your AI code generator. It lets the AI choose the tech stack and **requires Equipment Selection to come from a database** (no hardcoded lists).
+
+---
+
+**Prompt: Build a Modern HVAC Proposal App (AI chooses stack, equipment from DB)**
+
+**Goal**
+Create a production-quality web application for composing, pricing, and exporting HVAC proposals. The UI should feel like a polished SaaS tool and generate **beautiful 1–2 page proposals** suitable for PDF (via “Print to PDF” or server-side PDF). Do **not** hardcode any company; all company details are user-editable.
+
+---
+
+### 1) Tech Stack (you choose)
+
+Select an **advanced, Replit-friendly** stack and briefly justify it in the README. Examples (choose one or propose a better equivalent):
+
+* React + TypeScript + Vite + Tailwind (+ shadcn/ui optional) with a lightweight backend (Node/Express or Next.js API routes)
+* SvelteKit + TypeScript + Tailwind with server routes
+* Vue 3 + TypeScript + Vite + Tailwind + a Node/Express API
+
+**Database:** Use a real database for equipment (e.g., SQLite with Prisma/Drizzle, or Postgres if easily provisioned on Replit). Include migrations and seed data. No hardcoded equipment lists in the UI.
+
+---
+
+### 2) Core Features
+
+* **Company Header (user-editable)**
+
+  * Logo upload/URL, Company Name, Address, Website, Contact lines (phones/emails).
+  * Values appear in the app and the generated proposal.
+
+* **Proposal Builder (cards/sections)**
+
+  1. **Proposal Meta:** Proposal #, Option (A/B/C), ARI #, Date (auto-today).
+  2. **Customer & Property:** Name, Contact (phone/email), Service Address, Property Type (Residential / Multi-Family / Commercial / Other).
+  3. **Equipment Selection (from DB):**
+
+     * Brand (e.g., Goodman, Comfortmaker, etc.) → **loaded from DB**.
+     * Series (e.g., GLZS4B, GLZS4M) → **loaded from DB** and filtered by Brand.
+     * Tonnage options → **driven by DB**.
+     * Outdoor Unit → **select from DB** filtered by Brand + Series + Tonnage.
+     * Indoor Unit Type/Model → **select from DB**, filtered by Tonnage/Type; allow manual entry fallback but prefer DB picks.
+     * Specs (SEER2, HSPF2, Refrigerant) → **auto-populated from DB** when a model is selected.
+  4. **Scope, Options & Initials**
+
+     * Wi-Fi Thermostat upgrade (checkbox + price).
+     * Refrigerant Lines: existing / new / overhead (auto-suggest prices; editable).
+     * Electrical/Return/Air Distribution/Coastal/Permit notes; initials fields where applicable.
+     * Note: “Post-install copper replacement can cost up to \$3,000.”
+  5. **Warranty**
+
+     * Select a warranty option (stored in DB or a small config table) with default price suggestions; editable notes.
+  6. **Pricing & Totals (live)**
+
+     * Inputs: Base Price, FPL Rebate (subtract), Other Adjustments (±), plus Thermostat/Lines/Warranty.
+     * **Grand Total** = `max(0, Base − FPL + Thermostat + Lines + Warranty + Adjustments)`.
+     * Currency formatting with `Intl.NumberFormat`.
+
+* **Actions**
+
+  * **Save (Local)** / **Load (Local)** / **Clear** using `localStorage` keyed by proposal #.
+  * **Export JSON** of the full proposal snapshot.
+  * **Generate Proposal** view (print-ready, compact 1–2 page layout).
+  * **Print / PDF** (native print). If you add server-side PDF (e.g., Playwright/Puppeteer), document how to use it; otherwise the print CSS must be excellent.
+
+---
+
+### 3) Database Requirements (must drive the UI)
+
+Design a normalized schema and include migrations + seed script. Minimum tables:
+
+* `brand` (id, name, active)
+* `series` (id, brand\_id, name, notes)
+* `tonnage` (id, display\_value e.g. “3.0”, btus if desired)
+* `outdoor_unit` (id, brand\_id, series\_id, tonnage\_id, model\_code, seer2, hspf2, refrigerant, notes)
+* `indoor_type` (id, code e.g. AMST/ACNF/ASP, display\_name)
+* `indoor_unit` (id, indoor\_type\_id, tonnage\_id, model\_code, notes)
+* `warranty_option` (id, code, name, default\_price, notes)
+
+**Filtering logic must be DB-backed:**
+
+* Selecting Brand → loads Series for that Brand.
+* Selecting Series + Tonnage → loads valid Outdoor Units.
+* Selecting Indoor Type + Tonnage → loads valid Indoor Units.
+* When a unit is selected, **auto-fill** SEER2/HSPF2/Refrigerant directly from DB fields.
+
+Provide:
+
+* **Migrations** to create tables.
+* **Seed script** to insert example data (e.g., Goodman GLZS4 families with model codes, tonnage, and example SEER2/HSPF2/Refrigerant; several indoor units per tonnage; a few warranty options).
+* Simple **admin seed** endpoint/CLI is OK, but the result must be queryable by the app.
+
+---
+
+### 4) API (if applicable)
+
+Create simple JSON endpoints (or server actions) for:
+
+* `GET /api/brands`
+* `GET /api/series?brandId=...`
+* `GET /api/tonnages`
+* `GET /api/outdoor-units?brandId=...&seriesId=...&tonnageId=...`
+* `GET /api/indoor-types`
+* `GET /api/indoor-units?indoorTypeId=...&tonnageId=...`
+* `GET /api/warranty-options`
+
+Document each route briefly in the README.
+
+---
+
+### 5) Proposal Generation (polished, 1–2 pages)
+
+Create a separate **print view** (new tab or route) with a professional layout:
+
+* **Header band**
+
+  * Left: company logo.
+  * Middle: company name, address, website, contact (from the user-editable fields).
+  * Right: Job/Proposal # and Date.
+
+* **Sections**
+
+  1. **Customer** (kv list): Name, Contact, Address, Property Type.
+  2. **Project Overview** (one concise sentence built from DB picks):
+     “{Brand} {Series} {Tonnage} Ton heat pump system ({Refrigerant}) with matched indoor unit. Installed per manufacturer specs and applicable code.”
+
+     * Small kv: ARI #, Thermostat (Wi-Fi/Programmable), Lines (existing/new/overhead).
+  3. **Scope of Work** (bulleted) from options.
+  4. **Equipment** (kv from DB): Brand/Series, Tonnage, Outdoor Model, Indoor Model, Refrigerant, SEER2/HSPF2.
+  5. **Pricing Summary** (table): Base, FPL (negative), Thermostat, Lines, Labor Warranty, Other Adjustments, **Grand Total** (bold).
+  6. **Acceptance**: Signature lines for Customer and Company Rep, each with Date.
+
+* **Print CSS**
+
+  * `@page { size: Letter; margin: 10mm }`
+  * Avoid page breaks inside tables/cards (`break-inside: avoid`).
+  * Typography spacing tuned to fit most proposals on a single page; overflow up to two pages max.
+  * (Optional) Hide \$0 rows; optional “Customer Copy” watermark.
+
+---
+
+### 6) UX / UI
+
+* Theme: dark blue background (`#0a1d3a`), white cards with subtle border (`#dfe5f1`) and gentle shadow, brand accent `#0b4da2`.
+* Responsive grids; accessible labels; keyboard-friendly forms.
+* Currency formatting via `Intl.NumberFormat`.
+* Instant totals recompute on input.
+
+---
+
+### 7) Data Model (TypeScript types or JSDoc)
+
+Define and use types:
+
+```
+type PropertyType = 'Residential' | 'Multi-Family' | 'Commercial' | 'Other';
+
+interface Company { name: string; address: string; website?: string; contacts?: string; logoUrl?: string; }
+
+interface Meta { propNo: string; option?: string; ari?: string; date: string; }
+
+interface Customer { name: string; contact: string; address: string; type: PropertyType; }
+
+interface Selection {
+  brandId?: string;
+  seriesId?: string;
+  tonnageId?: string;
+  outdoorUnitId?: string;
+  indoorTypeId?: string;
+  indoorUnitId?: string;
+  // resolved values from DB for rendering:
+  brandName?: string; seriesName?: string; tonnageDisplay?: string;
+  outdoorModel?: string; indoorModel?: string;
+  seer2?: string; hspf2?: string; refrigerant?: string;
+}
+
+interface Scope { thermostat: boolean; lineOption: 'existing' | 'new' | 'overhead'; }
+
+interface Pricing { base: number; fpl: number; adj: number; thermo: number; lines: number; warranty: number; }
+
+interface Snapshot { company: Company; meta: Meta; customer: Customer; selection: Selection; scope: Scope; pricing: Pricing; }
+```
+
+---
+
+### 8) Persistence & Export
+
+* **Local Save/Load/Clear** via `localStorage` using key prefix `hvac_proposal_<Proposal#>`.
+* **Export JSON** of the `Snapshot`.
+* If you add server-side storage, keep it optional and document usage.
+
+---
+
+### 9) README
+
+Include:
+
+1. Chosen stack + justification (why it works well on Replit).
+2. How to run on Replit (e.g., `npm install`, `npm run dev`).
+3. How to run migrations & seed the database.
+4. API route list (if any).
+5. Where to place `logo.png`.
+6. How to edit equipment data (seeds/admin).
+7. Print/PDF guidance and page-fit notes.
+
+---
+
+### 10) Acceptance Criteria
+
+* Runs on Replit without paid externals.
+* **Equipment selection is fully DB-backed** (brand/series/tonnage/outdoor/indoor/specs load from DB; no hardcoded lists in UI).
+* Changing selections filters dependent dropdowns correctly and auto-fills SEER2/HSPF2/Refrigerant from DB fields.
+* Grand Total follows formula and updates live; negative adjustments display with a leading minus.
+* Generated proposal consistently prints as **1–2 pages (Letter)** with professional styling.
+* Local save/load works; exported JSON matches the `Snapshot` structure.
+* Clean, typed code (or JSDoc), with migrations and seed data included.
+
+**Deliverables**
+
+* Full source project, DB migrations, seed script, README, and a placeholder `logo.png`.

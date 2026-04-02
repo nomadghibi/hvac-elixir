@@ -215,7 +215,7 @@ jobs:
         run: npx playwright test e2e/auth/login.spec.ts e2e/auth/registration.spec.ts e2e/auth/password-reset.spec.ts e2e/api/endpoints.spec.ts e2e/integration/workflows.spec.ts e2e/features/customers.spec.ts e2e/features/invoices.spec.ts e2e/features/jobs.spec.ts e2e/features/quotes.spec.ts --project=chromium
 
       - name: Upload Playwright report on failure
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: playwright-report

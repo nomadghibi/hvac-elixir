@@ -67,7 +67,7 @@ jobs:
           echo "✅ Backup complete: $FILENAME ($SIZE_HUMAN)"
 
       - name: Upload backup artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: db-backup-${{ env.BACKUP_TIMESTAMP }}
           path: ${{ env.BACKUP_FILENAME }}
